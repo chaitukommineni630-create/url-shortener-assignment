@@ -1,8 +1,30 @@
 import fakeredis
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 import main
-from main import app
+from main import app, Base, get_db
+
+# --- In-memory SQLite database so tests are fully isolated ---
+# StaticPool ensures all connections share the same in-memory DB instance.
+TEST_DATABASE_URL = "sqlite:///:memory:"
+test_engine = create_engine(
+    TEST_DATABASE_URL,
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+def override_get_db():
+    db = TestSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+app.dependency_overrides[get_db] = override_get_db
 
 # Use fakeredis so tests run without a live Redis server
 @pytest.fixture(autouse=True)
@@ -10,6 +32,13 @@ def patch_redis(monkeypatch):
     fake = fakeredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(main, "cache", fake)
     yield fake
+
+@pytest.fixture(autouse=True)
+def reset_db():
+    """Create all tables before each test and drop them after."""
+    Base.metadata.create_all(bind=test_engine)
+    yield
+    Base.metadata.drop_all(bind=test_engine)
 
 client = TestClient(app)
 

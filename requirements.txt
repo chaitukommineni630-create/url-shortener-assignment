@@ -4,3 +4,4 @@ redis==5.0.0
 sqlalchemy==2.0.20
 pytest==7.4.2
 httpx==0.25.0
+fakeredis==2.20.0

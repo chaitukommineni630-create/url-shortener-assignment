@@ -21,6 +21,7 @@ class URLItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     short_id = Column(String, unique=True, index=True)
     original_url = Column(String, index=True)
+    click_count = Column(Integer, default=0, nullable=False)
 
 Base.metadata.create_all(bind=engine)
 
@@ -31,6 +32,11 @@ class URLCreate(BaseModel):
 class URLResponse(BaseModel):
     short_url: str
     original_url: str
+
+class AnalyticsResponse(BaseModel):
+    short_id: str
+    original_url: str
+    click_count: int
 
 app = FastAPI(title="URL Shortener API")
 
@@ -59,7 +65,7 @@ def create_short_url(item: URLCreate, db: Session = Depends(get_db)):
     # Check DB
     db_url = db.query(URLItem).filter(URLItem.short_id == short_id).first()
     if not db_url:
-        db_url = URLItem(short_id=short_id, original_url=url_str)
+        db_url = URLItem(short_id=short_id, original_url=url_str, click_count=0)
         db.add(db_url)
         db.commit()
         db.refresh(db_url)
@@ -69,17 +75,34 @@ def create_short_url(item: URLCreate, db: Session = Depends(get_db)):
     
     return {"short_url": f"http://localhost:8000/{short_id}", "original_url": url_str}
 
+@app.get("/analytics/{short_id}", response_model=AnalyticsResponse)
+def get_analytics(short_id: str, db: Session = Depends(get_db)):
+    """Returns click analytics for a shortened URL."""
+    db_url = db.query(URLItem).filter(URLItem.short_id == short_id).first()
+    if not db_url:
+        raise HTTPException(status_code=404, detail="URL not found")
+    return {
+        "short_id": db_url.short_id,
+        "original_url": db_url.original_url,
+        "click_count": db_url.click_count,
+    }
+
 @app.get("/{short_id}")
 def redirect_to_url(short_id: str, db: Session = Depends(get_db)):
     # Check Cache
     cached_url = cache.get(short_id)
+    
+    # Increment click count in DB regardless of cache hit
+    db_url = db.query(URLItem).filter(URLItem.short_id == short_id).first()
+    if not db_url and not cached_url:
+        raise HTTPException(status_code=404, detail="URL not found")
+
+    if db_url:
+        db_url.click_count += 1
+        db.commit()
+
     if cached_url:
         return {"redirect_to": cached_url} # In production, use starlette.responses.RedirectResponse
-        
-    # Check DB
-    db_url = db.query(URLItem).filter(URLItem.short_id == short_id).first()
-    if db_url:
-        cache.set(short_id, db_url.original_url, ex=3600)
-        return {"redirect_to": db_url.original_url}
-        
-    raise HTTPException(status_code=404, detail="URL not found")
+
+    cache.set(short_id, db_url.original_url, ex=3600)
+    return {"redirect_to": db_url.original_url}

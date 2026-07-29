@@ -160,20 +160,25 @@ The following output was captured from a clean run of the test suite (no Redis o
 
 ```
 ============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-7.4.2, pluggy-1.6.0
-rootdir: /url-shortener-assignment
+platform linux -- Python 3.12.3, pytest-7.4.2, pluggy-1.6.0 -- /usr/bin/python
+cachedir: .pytest_cache
+rootdir: /home/runner/work/url-shortener-assignment/url-shortener-assignment
+plugins: anyio-3.7.1
+collecting ... collected 6 items
 
-test_main.py::test_create_short_url        PASSED  ✅
-test_main.py::test_redirect_url            PASSED  ✅
-test_main.py::test_invalid_url             PASSED  ✅
-test_main.py::test_analytics_click_count  PASSED  ✅
-test_main.py::test_analytics_not_found    PASSED  ✅
-test_main.py::test_redirect_not_found     PASSED  ✅
+test_main.py::test_create_short_url PASSED                               [ 16%]
+test_main.py::test_redirect_url PASSED                                   [ 33%]
+test_main.py::test_invalid_url PASSED                                    [ 50%]
+test_main.py::test_analytics_click_count PASSED                          [ 66%]
+test_main.py::test_analytics_not_found PASSED                            [ 83%]
+test_main.py::test_redirect_not_found PASSED                             [100%]
 
-======================== 6 passed in 0.85s ============================
+======================== 6 passed in 0.68s ============================
 ```
 
 **All 6 tests pass.** Zero failures. CodeQL security scan: **0 alerts**.
+
+> **Note on test isolation:** Tests use an in-memory SQLite database (via SQLAlchemy `StaticPool`) and `fakeredis`, so each test starts with a clean state and no external infrastructure is needed.
 
 ---
 
@@ -307,10 +312,11 @@ curl http://localhost:8000/analytics/2e8b3c1
 ```
 url-shortener-assignment/
 ├── main.py                  # FastAPI application — all endpoints & models
-├── test_main.py             # Pytest test suite (6 tests, fakeredis)
+├── test_main.py             # Pytest test suite (6 tests, fakeredis + in-memory SQLite)
 ├── requirements.txt         # Python dependencies
 ├── Dockerfile               # Container image definition
 ├── docker-compose.yml       # App + Redis service orchestration
+├── TEST_RESULTS.md          # Captured test output from a clean run
 ├── ENGINEERING_SUMMARY.md   # This document
 └── Assignment AI-Proficient Software Engineer 1.pdf  # Original brief
 ```

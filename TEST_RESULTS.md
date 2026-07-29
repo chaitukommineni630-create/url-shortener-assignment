@@ -272,3 +272,191 @@ cd url-shortener-assignment
 pip install -r requirements.txt
 python -m pytest test_main.py -v
 ```
+
+---
+
+---
+
+# Live Real-World URL Demo — Additional Proof Run
+
+> **This section shows the API operating on real-world URLs (Google, GitHub, YouTube, Python Docs). Every request, response, status code, and correctness check below is captured from an actual live API run.**
+
+---
+
+## Section 1 — Shorten Real-World URLs
+
+Four real URLs were sent to `POST /shorten`. The API generated a unique 7-character short ID for each.
+
+---
+
+**[Google]**
+
+```
+Request : POST http://localhost:8000/shorten
+Body    : {"url": "https://www.google.com"}
+```
+```
+HTTP 200 OK
+
+{
+    "short_url": "http://localhost:8000/d0e196a",
+    "original_url": "https://www.google.com/"
+}
+```
+
+---
+
+**[GitHub Copilot]**
+
+```
+Request : POST http://localhost:8000/shorten
+Body    : {"url": "https://www.github.com/features/copilot"}
+```
+```
+HTTP 200 OK
+
+{
+    "short_url": "http://localhost:8000/98274ec",
+    "original_url": "https://www.github.com/features/copilot"
+}
+```
+
+---
+
+**[YouTube]**
+
+```
+Request : POST http://localhost:8000/shorten
+Body    : {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
+```
+```
+HTTP 200 OK
+
+{
+    "short_url": "http://localhost:8000/0424974",
+    "original_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+}
+```
+
+---
+
+**[Python Docs]**
+
+```
+Request : POST http://localhost:8000/shorten
+Body    : {"url": "https://docs.python.org/3/library/hashlib.html"}
+```
+```
+HTTP 200 OK
+
+{
+    "short_url": "http://localhost:8000/4a69340",
+    "original_url": "https://docs.python.org/3/library/hashlib.html"
+}
+```
+
+---
+
+## Section 2 — Resolve Short URLs (Redirect Check)
+
+Each short ID was resolved using `GET /{short_id}`. The API returned the correct original URL for every one.
+
+| Short ID | Request | Status | Response `redirect_to` | Correct? |
+|----------|---------|--------|------------------------|----------|
+| `d0e196a` | `GET /d0e196a` | 200 | `https://www.google.com/` | ✅ |
+| `98274ec` | `GET /98274ec` | 200 | `https://www.github.com/features/copilot` | ✅ |
+| `0424974` | `GET /0424974` | 200 | `https://www.youtube.com/watch?v=dQw4w9WgXcQ` | ✅ |
+| `4a69340` | `GET /4a69340` | 200 | `https://docs.python.org/3/library/hashlib.html` | ✅ |
+
+**Full responses:**
+
+```
+GET http://localhost:8000/d0e196a  →  HTTP 200
+{"redirect_to": "https://www.google.com/"}
+
+GET http://localhost:8000/98274ec  →  HTTP 200
+{"redirect_to": "https://www.github.com/features/copilot"}
+
+GET http://localhost:8000/0424974  →  HTTP 200
+{"redirect_to": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
+
+GET http://localhost:8000/4a69340  →  HTTP 200
+{"redirect_to": "https://docs.python.org/3/library/hashlib.html"}
+```
+
+---
+
+## Section 3 — Click Analytics (Google, 3 Clicks)
+
+After the redirect resolution in Section 2 (1 click), `https://www.google.com` was visited 3 more times. The analytics endpoint confirmed a total of **4 clicks** — exactly as expected.
+
+```
+Click 1: GET http://localhost:8000/d0e196a  →  HTTP 200  {"redirect_to": "https://www.google.com/"}
+Click 2: GET http://localhost:8000/d0e196a  →  HTTP 200  {"redirect_to": "https://www.google.com/"}
+Click 3: GET http://localhost:8000/d0e196a  →  HTTP 200  {"redirect_to": "https://www.google.com/"}
+```
+
+Analytics check:
+
+```
+Request : GET http://localhost:8000/analytics/d0e196a
+```
+```
+HTTP 200 OK
+
+{
+    "short_id": "d0e196a",
+    "original_url": "https://www.google.com/",
+    "click_count": 4
+}
+```
+
+> `click_count = 4` = 1 click (Section 2 resolve) + 3 clicks (Section 3) ✅ **Correct**
+
+---
+
+## Section 4 — Idempotency Check
+
+Sending the same URL twice must return the same short ID (SHA-256 is deterministic).
+
+```
+1st POST /shorten  {"url": "https://www.github.com/features/copilot"}
+→ short_url: http://localhost:8000/98274ec
+
+2nd POST /shorten  {"url": "https://www.github.com/features/copilot"}
+→ short_url: http://localhost:8000/98274ec
+```
+
+**✅ Same short ID returned both times — idempotent as designed.**
+
+---
+
+## Section 5 — Input Validation (Reject Bad URLs)
+
+The API must reject anything that is not a valid `http` or `https` URL.
+
+| Input | Status | Error message | Correct? |
+|-------|--------|---------------|----------|
+| `google.com` (no scheme) | HTTP 422 | `Input should be a valid URL, relative URL without a base` | ✅ |
+| `ftp://example.com` (wrong scheme) | HTTP 422 | `URL scheme should be 'http' or 'https'` | ✅ |
+| `javascript:alert(1)` (injection attempt) | HTTP 422 | `URL scheme should be 'http' or 'https'` | ✅ |
+
+```
+POST /shorten  {"url": "google.com"}           →  HTTP 422  ✅
+POST /shorten  {"url": "ftp://example.com"}    →  HTTP 422  ✅
+POST /shorten  {"url": "javascript:alert(1)"}  →  HTTP 422  ✅
+```
+
+---
+
+## Real-World Demo Summary
+
+| Section | What was tested | Result |
+|---------|----------------|--------|
+| 1 — Shorten | 4 real URLs shortened (Google, GitHub, YouTube, Python Docs) | ✅ All 4 correct |
+| 2 — Resolve | 4 short IDs resolved to original URLs | ✅ All 4 correct |
+| 3 — Analytics | Click count tracked across visits | ✅ count = 4 (1+3) |
+| 4 — Idempotency | Same URL → same short ID | ✅ Confirmed |
+| 5 — Validation | Invalid URLs rejected with HTTP 422 | ✅ All 3 rejected |
+
+**All behaviours match requirements. No mismatches found.**

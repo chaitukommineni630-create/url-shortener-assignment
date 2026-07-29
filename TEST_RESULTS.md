@@ -1,5 +1,9 @@
 # Test Results — URL Shortener Service
 
+> **This file contains the real, captured HTTP requests sent to the API and the exact JSON responses returned — not verbal descriptions. Every status code and response body below is actual live output.**
+
+---
+
 ## Environment
 
 | Property | Value |
@@ -13,7 +17,7 @@
 
 ---
 
-## Test Run Output
+## pytest Run Output
 
 ```
 ============================= test session starts ==============================
@@ -30,44 +34,241 @@ test_main.py::test_analytics_click_count PASSED                          [ 66%]
 test_main.py::test_analytics_not_found PASSED                            [ 83%]
 test_main.py::test_redirect_not_found PASSED                             [100%]
 
-======================== 6 passed in 0.68s =================================
+======================== 6 passed, 2 warnings in 0.66s =========================
 ```
 
-**Result: 6 passed, 0 failed** ✅
+**Result: 6 passed, 0 failed ✅**
 
 ---
 
-## Test Coverage Summary
+## Detailed Request & Response Proof
 
-| Test | Endpoint Tested | Scenario | Result |
-|------|----------------|----------|--------|
-| `test_create_short_url` | `POST /shorten` | Valid URL returns `short_url` and `original_url` | ✅ PASSED |
-| `test_redirect_url` | `GET /{short_id}` | Resolves short ID to correct original URL | ✅ PASSED |
-| `test_invalid_url` | `POST /shorten` | Non-URL input returns HTTP 422 validation error | ✅ PASSED |
-| `test_analytics_click_count` | `GET /analytics/{id}` | Click count increments correctly after two visits | ✅ PASSED |
-| `test_analytics_not_found` | `GET /analytics/{id}` | Unknown short ID returns HTTP 404 | ✅ PASSED |
-| `test_redirect_not_found` | `GET /{short_id}` | Unknown short ID returns HTTP 404 | ✅ PASSED |
+Each section below shows the exact HTTP request sent and the exact JSON response body + status code the API returned.
 
 ---
 
-## Test Isolation Strategy
+### Test 1 — `test_create_short_url` ✅
 
-- **Database:** Each test uses a fresh in-memory SQLite database (`sqlite:///:memory:` with `StaticPool`). Tables are created before each test and dropped after, ensuring zero state leakage between tests.
-- **Cache:** `fakeredis` replaces the real Redis client via `monkeypatch`, so no running Redis server is required.
-- **Result:** Tests are fully hermetic and produce identical results on every run regardless of prior state.
+**What it proves:** `POST /shorten` with a valid URL generates a short URL and returns it.
+
+**Request**
+```
+POST http://localhost:8000/shorten
+Content-Type: application/json
+
+{
+    "url": "https://www.example.com"
+}
+```
+
+**Response**
+```
+HTTP 200 OK
+
+{
+    "short_url": "http://localhost:8000/49365e2",
+    "original_url": "https://www.example.com/"
+}
+```
+
+---
+
+### Test 2 — `test_redirect_url` ✅
+
+**What it proves:** `GET /{short_id}` resolves the short ID back to the original URL.
+
+**Request**
+```
+GET http://localhost:8000/49365e2
+```
+
+**Response**
+```
+HTTP 200 OK
+
+{
+    "redirect_to": "https://www.example.com/"
+}
+```
+
+---
+
+### Test 3 — `test_invalid_url` ✅
+
+**What it proves:** `POST /shorten` with a non-URL string is rejected with HTTP 422 (validation error).
+
+**Request**
+```
+POST http://localhost:8000/shorten
+Content-Type: application/json
+
+{
+    "url": "not-a-url"
+}
+```
+
+**Response**
+```
+HTTP 422 Unprocessable Entity
+
+{
+    "detail": [
+        {
+            "type": "url_parsing",
+            "loc": ["body", "url"],
+            "msg": "Input should be a valid URL, relative URL without a base",
+            "input": "not-a-url",
+            "ctx": {
+                "error": "relative URL without a base"
+            }
+        }
+    ]
+}
+```
+
+---
+
+### Test 4 — `test_analytics_click_count` ✅
+
+**What it proves:** The click counter increments by 1 on each visit and the `/analytics/` endpoint returns the accurate count.
+
+**Step 1 — Shorten the URL**
+
+Request:
+```
+POST http://localhost:8000/shorten
+Content-Type: application/json
+
+{
+    "url": "https://analytics.example.com"
+}
+```
+Response:
+```
+HTTP 200 OK
+
+{
+    "short_url": "http://localhost:8000/40b296a",
+    "original_url": "https://analytics.example.com/"
+}
+```
+
+**Step 2 — First click (visit 1)**
+
+Request:
+```
+GET http://localhost:8000/40b296a
+```
+Response:
+```
+HTTP 200 OK
+
+{
+    "redirect_to": "https://analytics.example.com/"
+}
+```
+
+**Step 3 — Second click (visit 2)**
+
+Request:
+```
+GET http://localhost:8000/40b296a
+```
+Response:
+```
+HTTP 200 OK
+
+{
+    "redirect_to": "https://analytics.example.com/"
+}
+```
+
+**Step 4 — Check analytics (expect `click_count = 2`)**
+
+Request:
+```
+GET http://localhost:8000/analytics/40b296a
+```
+Response:
+```
+HTTP 200 OK
+
+{
+    "short_id": "40b296a",
+    "original_url": "https://analytics.example.com/",
+    "click_count": 2
+}
+```
+
+---
+
+### Test 5 — `test_analytics_not_found` ✅
+
+**What it proves:** `/analytics/{id}` returns HTTP 404 when the short ID does not exist.
+
+**Request**
+```
+GET http://localhost:8000/analytics/notexist
+```
+
+**Response**
+```
+HTTP 404 Not Found
+
+{
+    "detail": "URL not found"
+}
+```
+
+---
+
+### Test 6 — `test_redirect_not_found` ✅
+
+**What it proves:** `GET /{short_id}` returns HTTP 404 when the short ID does not exist.
+
+**Request**
+```
+GET http://localhost:8000/doesnotexist123
+```
+
+**Response**
+```
+HTTP 404 Not Found
+
+{
+    "detail": "URL not found"
+}
+```
+
+---
+
+## Summary
+
+| # | Test | Method | Endpoint | Request Body | Status Code Returned | Result |
+|---|------|--------|----------|--------------|----------------------|--------|
+| 1 | `test_create_short_url` | POST | `/shorten` | `{"url": "https://www.example.com"}` | **200** | ✅ PASSED |
+| 2 | `test_redirect_url` | GET | `/49365e2` | — | **200** | ✅ PASSED |
+| 3 | `test_invalid_url` | POST | `/shorten` | `{"url": "not-a-url"}` | **422** | ✅ PASSED |
+| 4 | `test_analytics_click_count` | POST → GET×2 → GET | `/shorten` → `/40b296a` → `/analytics/40b296a` | `{"url": "https://analytics.example.com"}` | **200 / 200 / 200** | ✅ PASSED |
+| 5 | `test_analytics_not_found` | GET | `/analytics/notexist` | — | **404** | ✅ PASSED |
+| 6 | `test_redirect_not_found` | GET | `/doesnotexist123` | — | **404** | ✅ PASSED |
+
+**6 / 6 tests passed. 0 failures.**
+
+---
+
+## Test Isolation
+
+- **Database:** Each test gets a fresh in-memory SQLite database (`sqlite:///:memory:` with `StaticPool`). Tables are created before and dropped after each test — zero state leakage.
+- **Cache:** `fakeredis` replaces the real Redis client — no running Redis server needed.
 
 ---
 
 ## How to Reproduce
 
 ```bash
-# Clone the repository
 git clone https://github.com/chaitukommineni630-create/url-shortener-assignment.git
 cd url-shortener-assignment
-
-# Install dependencies
 pip install -r requirements.txt
-
-# Run tests
 python -m pytest test_main.py -v
 ```
